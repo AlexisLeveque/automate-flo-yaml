@@ -294,6 +294,44 @@ class Preview(unittest.TestCase):
         self.assertEqual((len(g["nodes"]), len(g["edges"]), g["errors"]), (27, 39, []))
 
 
+class RequestLogging(unittest.TestCase):
+    def test_problem_categories(self):
+        from automate_flo import obs
+        cases = {
+            "invalid YAML: mapping values are not allowed here": "yaml_syntax",
+            "unknown block type 'HttpPost'; did you mean HttpRequest?": "unknown_block",
+            "unknown field 'timout' for HttpRequest; valid fields: ...": "unknown_field",
+            "no block with id 'wiat'": "bad_link",
+            "expression error: unexpected ')' at 12": "expression",
+            "duplicate block id 'a'": "block_id",
+            "'FETCH' is not one of the allowed values: GET, POST": "bad_choice",
+            "variable 'x' is used but no block sets it": "unset_variable",
+            "block is not reachable from any FlowBeginning (no arrow leads to it)": "unreachable",
+            "internal error: KeyError('secret')": "internal",
+            "something new": "other",
+        }
+        for msg, cat in cases.items():
+            self.assertEqual(obs.problem_category(msg), cat, msg)
+        report, _ = S.validate(BROKEN_FLOW)
+        summary = obs.report_summary(report)
+        self.assertEqual(summary["unknown_blocks"], ["Dellay"])
+        self.assertEqual(summary["unknown_fields"], ["timout"])
+        self.assertNotIn("other", summary["problems"])   # every message the compiler writes has a category
+
+    def test_flo_errors_and_clients(self):
+        from automate_flo import obs
+        for data, expect in ((b"nope", {"failure": "bad_magic"}),
+                             (b"LAFl\x00\x73\x02\x01\xfe\x7f", {"failure": "unknown_type", "type_id": 8191}),
+                             (b"LAFl\x00\x73", {"failure": "truncated"})):
+            with self.assertRaises(codec.FloError) as cm:
+                codec.decode(data)
+            self.assertEqual(obs.flo_error_summary(cm.exception), expect)
+        self.assertEqual(obs.client_kind({"X-Client": "web", "User-Agent": "Mozilla/5.0"}), "web")
+        self.assertEqual(obs.client_kind({"User-Agent": "Mozilla/5.0 (Linux; Android 14)"}), "browser")
+        self.assertEqual(obs.client_kind({"User-Agent": "python-requests/2.32"}), "python-requests")
+        self.assertEqual(obs.client_kind({}), "unknown")
+
+
 class Docs(unittest.TestCase):
     def test_reference_coverage(self):
         self.assertEqual(len(REF.blocks()), 419)
@@ -401,3 +439,40 @@ class HttpApi(unittest.TestCase):
         r = urllib.request.urlopen(f"{self.base}/static/site.css?v={web.ASSET_VERSION}")
         self.assertIn("immutable", r.headers["Cache-Control"])
         self.assertEqual(urllib.request.urlopen(self.base + "/static/site.css").headers["Cache-Control"], "no-cache")
+
+
+    def test_request_log_never_contains_flow_data(self):
+        import contextlib
+        import io
+        secret_flow = LLM_FLOW.replace("https://example.com/hook", "https://SECRET-HOST.example/x") \
+            .replace('{"ts": Now}', '{"token": "SECRET-TOKEN"}')
+        broken = BROKEN_FLOW.replace("count", "SECRET_VAR")
+        import time
+        time.sleep(0.2)          # the server logs after responding: let earlier tests' lines finish
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.call("/api/validate", secret_flow.encode())
+            self.call("/api/validate", broken.encode())
+            _, _, flo = self.call("/api/compile?name=SECRET-NAME", secret_flow.encode())
+            self.call("/api/decompile?name=SECRET-FILE.flo", flo, "application/octet-stream")
+            self.call("/api/preview", broken.encode())
+            self.call("/api/blocks?q=SECRET-SEARCH")
+            self.call("/nowhere?SECRET-QUERY=1")
+            for _ in range(40):  # ... and wait for this test's last line
+                if buf.getvalue().count('"event":"request"') >= 7:
+                    break
+                time.sleep(0.05)
+        lines = [json.loads(x) for x in buf.getvalue().splitlines() if x.startswith("{")]
+        self.assertEqual(len(lines), 7)
+        self.assertNotIn("SECRET", buf.getvalue())
+        by_route = {}
+        for ev in lines:
+            by_route.setdefault(ev["route"], []).append(ev)
+            self.assertEqual(ev["event"], "request")
+            self.assertTrue({"ts", "method", "status", "ms", "client"} <= ev.keys())
+        validate_ok, validate_bad = by_route["/api/validate"]
+        self.assertTrue(validate_ok["valid"])
+        self.assertEqual(validate_bad["unknown_blocks"], ["Dellay"])
+        self.assertEqual(by_route["/api/decompile"][0]["block_types"], ["Delay", "FlowBeginning", "HttpRequest"])
+        self.assertTrue(by_route["/api/decompile"][0]["exact_roundtrip"])
+        self.assertEqual(by_route["/nowhere"][0]["status"], 404)

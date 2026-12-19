@@ -140,6 +140,14 @@ Each entry of `fields[]`:
 `category` is one of `link` (arrow to a block), `var` (variable name), `expr` (literal or
 `=expression`), `int`, `varlist`, `linklist`, and a few internal kinds.
 
+## What the server records
+
+One JSON line per request on the server's log: route, status, timing, sizes, the kind of
+client (User-Agent product name), and for flows only a summary: format version, number of
+blocks, block type names, and problem *categories* (plus misspelled block/field names).
+Never the flow, the YAML, field values, expressions, file names, search terms or IP addresses.
+Nothing is kept on disk.
+
 ## Suggested loop for an LLM
 
 1. `GET /llms.txt`, then `GET /docs/AUTHORING.md`.

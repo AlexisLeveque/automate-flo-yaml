@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import codec, reference as R, service as S
+from . import codec, obs, reference as R, service as S
 
 PKG = Path(__file__).resolve().parent
 DOCS = PKG.parent / "docs"
@@ -119,13 +119,18 @@ class Handler(BaseHTTPRequestHandler):
     server_version = "automate_flo"
 
     # -- helpers -----------------------------------------------------------------
-    def log_message(self, fmt, *args):  # quieter log
-        print(f"{self.address_string()} {fmt % args}")
+    def log_request(self, code="-", size="-"):  # replaced by one JSON line per request (obs.py)
+        pass
+
+    def log_message(self, fmt, *args):  # protocol-level problems only; no request line, no client IP
+        obs.write({"event": "protocol_error", "code": args[0] if args and isinstance(args[0], int) else None})
 
     def send(self, code, body, ctype, headers=None):
         if isinstance(body, str):
             body = body.encode("utf-8")
         self.send_response(code)
+        if getattr(self, "log", None):
+            self.log.status, self.log.bytes_out = code, len(body)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("X-Content-Type-Options", "nosniff")
@@ -184,10 +189,28 @@ class Handler(BaseHTTPRequestHandler):
         raise ValueError("no file in the form upload")
 
     # -- routing -----------------------------------------------------------------
+    def _logged(self, handler):
+        self.log = obs.RequestLog(self.command, urlparse(self.path).path, self.headers)
+        try:
+            handler()
+        finally:
+            self.log.emit()
+            self.log = None
+
     def do_HEAD(self):
-        self.do_GET()
+        self._logged(self._get)
 
     def do_GET(self):
+        self._logged(self._get)
+
+    def do_POST(self):
+        self._logged(self._post)
+
+    def internal_error(self, ex):
+        self.log.add(**obs.exception_summary(ex))
+        return self.error_json(500, f"internal error: {ex!r}")
+
+    def _get(self):
         path = unquote(urlparse(self.path).path)
         q = self.query()
         try:
@@ -241,29 +264,44 @@ class Handler(BaseHTTPRequestHandler):
                 return self.json(200, {"name": m.group(1), **(f or {}), "markdown": md})
             return self.error_json(404, "not found (see /api or /llms.txt)")
         except Exception as ex:  # noqa: BLE001
-            return self.error_json(500, f"internal error: {ex!r}")
+            return self.internal_error(ex)
 
-    def do_POST(self):
+    def _post(self):
         path = urlparse(self.path).path
         q = self.query()
         try:
             raw = self.body()
+            self.log.add(bytes_in=len(raw))
             if path == "/api/decompile":
                 data, name = self.flo_input(raw)
+                stats = {}
                 try:
-                    r = S.decompile(data, name)
+                    r = S.decompile(data, name, stats=stats)
                 except codec.FloError as ex:
+                    self.log.add(**obs.flo_error_summary(ex))
                     return self.json(422, {"error": f"not a valid Automate flow: {ex}"})
+                self.log.add(format=r["format"], blocks=r["blocks"], exact_roundtrip=r["exact_roundtrip"],
+                             structured_values=len(r.get("structured_values") or []) or None, **stats)
                 if q.get("format") == "yaml" or "yaml" in (self.headers.get("Accept") or ""):
                     return self.send(200, r["yaml"], "application/x-yaml; charset=utf-8")
                 return self.json(200, r)
             if path == "/api/validate":
-                report, _ = S.validate(self.yaml_input(raw))
+                stats = {}
+                report, _ = S.validate(self.yaml_input(raw), stats=stats)
+                stats.pop("block_types", None)   # validate runs on every keystroke: keep lines short
+                self.log.add(**obs.report_summary(report), **stats)
                 return self.json(200, report)
             if path == "/api/preview":
-                return self.json(200, S.preview(self.yaml_input(raw)))
+                stats = {}
+                g = S.preview(self.yaml_input(raw), stats=stats)
+                self.log.add(blocks=len(g["nodes"]), edges=len(g["edges"]), format=g["format"],
+                             errors=len(g["errors"]), warnings=len(g["warnings"]),
+                             **obs.problem_summary(g["errors"] + g["warnings"]), **stats)
+                return self.json(200, g)
             if path == "/api/compile":
-                data, report = S.compile(self.yaml_input(raw))
+                stats = {}
+                data, report = S.compile(self.yaml_input(raw), stats=stats)
+                self.log.add(**obs.report_summary(report), **stats)
                 if data is None:
                     return self.json(422, report)
                 fname = re.sub(r"[^\w.-]+", "_", q.get("name") or "flow") or "flow"
@@ -277,9 +315,10 @@ class Handler(BaseHTTPRequestHandler):
                                   "X-Flow-Warnings": str(len(report["warnings"]))})
             return self.error_json(404, "not found (see /api)")
         except (ValueError, UnicodeDecodeError, json.JSONDecodeError) as ex:
+            self.log.add(bad_request=type(ex).__name__)
             return self.error_json(400, str(ex))
         except Exception as ex:  # noqa: BLE001
-            return self.error_json(500, f"internal error: {ex!r}")
+            return self.internal_error(ex)
 
     def base_url(self):
         host = self.headers.get("Host") or f"{self.server.server_address[0]}:{self.server.server_address[1]}"
@@ -305,11 +344,26 @@ def make_server(host="127.0.0.1", port=8765):
 
 
 def serve(host="127.0.0.1", port=8765):
+    import os
+    import sys
+    import time
     httpd = make_server(host, port)
-    print(f"automate_flo: http://{host}:{port}/  (API docs: /docs/API, for LLMs: /llms.txt)")
+    t0 = time.monotonic()
+    # one "start" and one "stop" line per process: on Fly.io, a start is a machine waking up
+    obs.write({"event": "start", "assets": ASSET_VERSION, "region": os.environ.get("FLY_REGION"),
+               "machine": os.environ.get("FLY_MACHINE_ID")})
+    print(f"automate_flo: http://{host}:{port}/  (API docs: /docs/API, for LLMs: /llms.txt)", file=sys.stderr)
     if host not in ("127.0.0.1", "localhost", "::1"):
-        print("warning: listening on a non-local address; anyone who can reach it can use it")
+        print("warning: listening on a non-local address; anyone who can reach it can use it", file=sys.stderr)
+    import signal
+
+    def _stop(signum, frame):
+        raise KeyboardInterrupt
+    for sig in (signal.SIGINT, signal.SIGTERM):   # Fly.io stops machines with SIGINT
+        signal.signal(sig, _stop)
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
         pass
+    finally:
+        obs.write({"event": "stop", "uptime_s": round(time.monotonic() - t0, 1), "requests": obs.served()})

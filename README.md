@@ -100,6 +100,11 @@ updated for that version.
 The server stores nothing; run locally it listens on 127.0.0.1 only (use `--host` to change
 that). A public instance runs at https://automate-flo.fly.dev.
 
+It writes one JSON line per request to stdout (see [Request log](#request-log)): route, status,
+timing, sizes, kind of client, and for flows only a summary (format version, block count,
+block type names, problem categories). Never flow contents, YAML, field values, expressions,
+file names, search terms, problem messages or IP addresses.
+
 The reference data contains facts only (names, short UI labels, field kinds, choice values,
 defaults, signatures); for what a block does, every block and function links to the official
 manual at https://llamalab.com/automate/doc/.
@@ -115,3 +120,35 @@ when idle and starts on the next request.
 fly apps create <name>        # once (and set `app` in fly.toml)
 fly deploy --local-only --ha=false
 ```
+
+### Request log
+
+Each request is one JSON line on stdout, plus a `start` line when the process starts (on Fly,
+a machine waking up) and a `stop` line with its uptime and request count:
+
+```json
+{"ts":"2026-12-19T14:22:42.240Z","event":"request","method":"POST","route":"/api/decompile","client":"web","bytes_in":1142,"format":115,"blocks":27,"exact_roundtrip":true,"block_types":["Delay","FileWrite","FlowBeginning"],"status":200,"ms":36.7,"bytes_out":4059}
+{"ts":"2026-12-19T14:23:18.062Z","event":"request","method":"POST","route":"/api/compile","client":"curl","bytes_in":253,"valid":false,"errors":4,"warnings":4,"problems":{"unknown_block":1,"bad_link":1,"expression":1,"unknown_field":1},"unknown_blocks":["Dellay"],"unknown_fields":["timout"],"status":422,"ms":4.9,"bytes_out":1786}
+```
+
+* `client`: `web` for the site's editor (it sends `X-Client: web`), otherwise the User-Agent's
+  product name (`curl`, `python-requests`, ...) or `browser`.
+* decompile: `format`, `blocks`, `block_types`, `exact_roundtrip` (false = the codec could not
+  reproduce the file byte for byte), or on failure `failure` (`bad_magic`, `newer_format` +
+  `format`, `unknown_type` + `type_id`, `truncated`, ...). `newer_format` and `unknown_type`
+  mean Automate has changed and the schemas need updating.
+* validate / compile / preview: `valid`, `blocks`, `errors`, `warnings`, `problems` (count per
+  category, see `automate_flo/obs.py`), and the wrongly guessed `unknown_blocks` /
+  `unknown_fields` names. Compile also lists `block_types`.
+* unexpected server errors: `exception` (type) and `where` (file:line), never the message.
+
+Fly.io keeps logs for about 7 days. Reading them:
+
+```bash
+fly logs --no-tail | grep -o '{"ts".*' > log.jsonl                     # recent lines
+jq -r 'select(.event=="request") | .route' log.jsonl | sort | uniq -c  # calls per route
+jq -c 'select(.failure or .exception or .exact_roundtrip==false)' log.jsonl   # things to fix
+jq -r 'select(.unknown_blocks) | .unknown_blocks[]' log.jsonl | sort | uniq -c  # names LLMs guess
+jq -r 'select(.event=="start") | .ts' log.jsonl | wc -l                 # machine starts
+```
+
