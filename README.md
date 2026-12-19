@@ -69,6 +69,14 @@ Positions (`at: [x, y]`) are optional; unplaced blocks are laid out automaticall
 Docs: [AUTHORING](docs/AUTHORING.md) · [EXPRESSIONS](docs/EXPRESSIONS.md) ·
 [BLOCKS](docs/BLOCKS.md) · [FUNCTIONS](docs/FUNCTIONS.md) · [API](docs/API.md)
 
+## Examples
+
+* [`examples/automate_update_notifier.yaml`](examples/automate_update_notifier.yaml): a flow
+  that notifies you when the Automate app itself is updated (checked at start and every 6 hours,
+  remembered in an atomic variable), and says whether the new version is newer than what
+  automate_flo was checked against. Build it with `./flo compile examples/automate_update_notifier.yaml`,
+  import the `.flo` in Automate and start it once.
+
 ## Moving flows between phone and computer
 
 * **Export** in Automate: use the flow's export/share option and save the `.flo` file.
