@@ -10,7 +10,7 @@ Every problem is {"severity", "message", "line", "block", "field"}; `line` is th
 """
 import yaml
 
-from . import codec, doc as D
+from . import codec, doc as D, obs
 
 HEADER = """\
 # Automate flow{src}. Format documentation: docs/AUTHORING.md
@@ -66,8 +66,14 @@ def load_yaml(text):
     return data, lines, []
 
 
-def decompile(data, name=None):
+def _block_types(objs):
+    return sorted({D.DISPLAY[o.type_id] for o in objs if o.type_id in D.DISPLAY})
+
+
+def decompile(data, name=None, stats=None):
     flow = codec.decode(data)
+    if stats is not None:
+        stats["block_types"] = _block_types(flow.statements)
     d, fallbacks = D.decompile(flow)
     text = HEADER.format(src=f" decompiled from {name}" if name else "") + dump_yaml(d)
     exact = codec.encode(D.compile_doc(yaml.safe_load(text))) == data
@@ -75,7 +81,7 @@ def decompile(data, name=None):
             "structured_values": fallbacks, "exact_roundtrip": exact}
 
 
-def _compile(text):
+def _compile(text, stats=None):
     data, lines, problems = load_yaml(text)
     if problems:
         return None, problems, None
@@ -83,18 +89,24 @@ def _compile(text):
     try:
         flow = c.run()
     except Exception as ex:  # noqa: BLE001 -- never crash the caller
+        if stats is not None:
+            stats.update(obs.exception_summary(ex))
         return None, c.problems + [_problem(f"internal error: {ex!r}")], None
+    if stats is not None:
+        stats["block_types"] = _block_types(o for _, o, _ in c.entries)
     return flow, c.problems, c
 
 
-def validate(text):
-    flow, problems, c = _compile(text)
+def validate(text, stats=None):
+    flow, problems, c = _compile(text, stats)
     out = None
     if flow is not None:
         try:
             out = codec.encode(flow)
             codec.decode(out)
         except (codec.FloError, ValueError, TypeError, AttributeError) as ex:
+            if stats is not None:
+                stats.update(obs.exception_summary(ex))
             problems = problems + [_problem(f"cannot encode flow: {ex}")]
             out = None
     problems = sorted(problems, key=lambda p: (p["line"] is None, p["line"] or 0))
@@ -112,8 +124,8 @@ def validate(text):
     return report, out
 
 
-def compile(text):  # noqa: A001 -- mirrors the operation name
-    report, out = validate(text)
+def compile(text, stats=None):  # noqa: A001 -- mirrors the operation name
+    report, out = validate(text, stats)
     return (out if report["valid"] else None), report
 
 
@@ -171,7 +183,7 @@ def _ports(tid):
     return out
 
 
-def preview(text):
+def preview(text, stats=None):
     """Read-only graph of a flow, for drawing it: blocks with their position and
     field values, and one edge per link. Works on flows with errors too (blocks
     or links that cannot be read are left out and the problems say why)."""
@@ -183,6 +195,8 @@ def preview(text):
             c.run()
         except Exception as ex:  # noqa: BLE001
             c.problems.append(_problem(f"internal error: {ex!r}"))
+            if stats is not None:
+                stats.update(obs.exception_summary(ex))
         problems = c.problems
     problems = sorted(problems, key=lambda p: (p["line"] is None, p["line"] or 0))
     entries = c.entries if c else []

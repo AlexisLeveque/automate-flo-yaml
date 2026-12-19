@@ -1,5 +1,7 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
+// every call to our own API says it comes from the website (the server logs counts per client kind)
+const api = (url, opts = {}) => fetch(url, { ...opts, headers: { ...(opts.headers || {}), "X-Client": "web" } });
 const ed = $("yaml"), gutter = $("gutter"), statusEl = $("status"), problemsEl = $("problems");
 let lastValid = false, tab = "blocks", timer = null, seq = 0;
 let view = "yaml", lastReport = null, previewSeq = 0, previewText = null;
@@ -80,7 +82,7 @@ async function refreshPreview() {
   }
   const same = text === previewText;
   const my = ++previewSeq;
-  const r = await fetch("/api/preview", { method: "POST", headers: { "Content-Type": "application/x-yaml" }, body: text });
+  const r = await api("/api/preview", { method: "POST", headers: { "Content-Type": "application/x-yaml" }, body: text });
   const g = await r.json();
   if (my !== previewSeq || view !== "preview") return;
   if (!r.ok) { previewMessage(esc(g.error || "preview failed")); return; }
@@ -107,7 +109,7 @@ async function validate() {
   const text = ed.value;
   if (!text.trim()) { showReport(null); return; }
   const my = ++seq;
-  const r = await fetch("/api/validate", { method: "POST", headers: { "Content-Type": "application/x-yaml" }, body: text });
+  const r = await api("/api/validate", { method: "POST", headers: { "Content-Type": "application/x-yaml" }, body: text });
   const report = await r.json();
   if (my === seq) showReport(report);
 }
@@ -152,7 +154,7 @@ async function openFile(file) {
   const base = file.name.replace(/\.(flo|ya?ml)$/i, "");
   $("name").value = base || "flow";
   if (/\.ya?ml$/i.test(file.name)) { setText(await file.text()); return; }
-  const r = await fetch("/api/decompile?name=" + encodeURIComponent(file.name), {
+  const r = await api("/api/decompile?name=" + encodeURIComponent(file.name), {
     method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: await file.arrayBuffer() });
   const out = await r.json();
   if (!r.ok) { statusEl.className = "status bad"; statusEl.textContent = out.error || "could not read file"; return; }
@@ -163,7 +165,7 @@ $("file").addEventListener("change", (e) => { if (e.target.files[0]) openFile(e.
 $("new").addEventListener("click", async () => {
   if (ed.value.trim() && !confirm("Replace the current YAML with a new flow?")) return;
   $("name").value = "new_flow";
-  setText(await (await fetch("/api/template")).text());
+  setText(await (await api("/api/template")).text());
 });
 
 function saveBlob(blob, filename) {
@@ -176,7 +178,7 @@ function saveBlob(blob, filename) {
 
 $("download").addEventListener("click", async () => {
   const name = ($("name").value || "flow").replace(/[^\w.-]+/g, "_");
-  const r = await fetch("/api/compile?name=" + encodeURIComponent(name), {
+  const r = await api("/api/compile?name=" + encodeURIComponent(name), {
     method: "POST", headers: { "Content-Type": "application/x-yaml" }, body: ed.value });
   if (!r.ok) { showReport(await r.json()); return; }
   saveBlob(await r.blob(), name + ".flo");
@@ -208,7 +210,7 @@ $("search").addEventListener("input", () => { clearTimeout(searchTimer); searchT
 
 async function search() {
   const q = $("search").value;
-  const r = await fetch(`/api/${tab}?q=${encodeURIComponent(q)}&limit=60`);
+  const r = await api(`/api/${tab}?q=${encodeURIComponent(q)}&limit=60`);
   const items = await r.json();
   const ul = $("results");
   ul.innerHTML = "";
@@ -224,12 +226,12 @@ async function show(name) {
   const det = $("detail");
   if (tab === "blocks") {
     const [html, info] = await Promise.all([
-      fetch(`/api/blocks/${encodeURIComponent(name)}?format=html`).then((r) => r.text()),
-      fetch(`/api/blocks/${encodeURIComponent(name)}`).then((r) => r.json())]);
+      api(`/api/blocks/${encodeURIComponent(name)}?format=html`).then((r) => r.text()),
+      api(`/api/blocks/${encodeURIComponent(name)}`).then((r) => r.json())]);
     det.innerHTML = `<button class="btn primary insert">Insert template</button>` + html;
     det.querySelector(".insert").addEventListener("click", () => insertTemplate(info.template));
   } else {
-    const info = await fetch(`/api/functions/${encodeURIComponent(name)}?format=markdown`).then((r) => r.text());
+    const info = await api(`/api/functions/${encodeURIComponent(name)}?format=markdown`).then((r) => r.text());
     det.innerHTML = `<pre class="fn">${esc(info)}</pre>`;
   }
   det.scrollTop = 0;
