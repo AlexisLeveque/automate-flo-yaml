@@ -1,0 +1,4 @@
+#!/bin/sh
+# Wrapper: ./flo decompile x.flo | ./flo compile x.yaml | ./flo check x.flo | ./flo blocks | ./flo fields Delay
+here="$(dirname "$(readlink -f "$0")")"
+PYTHONPATH="$here${PYTHONPATH:+:$PYTHONPATH}" exec "$here/.venv/bin/python" -m automate_flo "$@"

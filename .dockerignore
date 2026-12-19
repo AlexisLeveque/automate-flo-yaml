@@ -1,0 +1,6 @@
+# allowlist: only the app and its docs go into the image
+*
+!requirements.txt
+!automate_flo
+!docs
+**/__pycache__

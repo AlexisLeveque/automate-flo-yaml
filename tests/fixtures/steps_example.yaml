@@ -1,0 +1,37 @@
+# Automate flow, example flow (sanitized copy of a real export)
+# Edit, then rebuild with:  python -m automate_flo compile "steps_example.yaml"
+#
+# Values:  links = block id | text = plain string | number = plain number
+#          expression = "=..." (Automate syntax, e.g. =jsonEncode({"a": x}) )
+#          output variables = bare name
+# Omitted fields keep their default (empty).  List a block's fields with:
+#          python -m automate_flo fields <BlockType>
+flow:
+  format: 115
+  next_id: 5
+blocks:
+- id: 1
+  block: FlowBeginning
+  at: [0, 0]
+  onComplete: 5
+- id: 3
+  block: Pedometer
+  at: [0, 12]
+  onComplete: 4
+  continuity: 0
+  varStepCount: steps
+- id: 4
+  block: HttpRequest
+  at: [0, 19]
+  onComplete: 5
+  url: https://example.com/hook
+  method: POST
+  contentType: application/json
+  bodyPart: '=jsonEncode({"type": "steps", "count": steps, "ts": Now})'
+- id: 5
+  block: Delay
+  at: [0, 6]
+  onComplete: 3
+  continuity: 0
+  wakeup: 0
+  duration: 7200

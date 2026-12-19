@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>automate_flo — edit Automate flows as YAML</title>
+<link rel="stylesheet" href="/static/site.css">
+</head>
+<body class="app">
+<header>
+  <a class="brand" href="/">automate_flo</a>
+  <nav>
+    <a href="/" class="on">Editor</a>
+    <a href="/docs/AUTHORING">Authoring guide</a>
+    <a href="/docs/API">HTTP API</a>
+    <a href="/docs/EXPRESSIONS">Expressions</a>
+    <a href="/docs/BLOCKS">Blocks</a>
+    <a href="/docs/FUNCTIONS">Functions</a>
+  </nav>
+  <span class="raw">Unofficial · not affiliated with LlamaLab · <a href="/llms.txt">llms.txt</a></span>
+</header>
+
+<div class="toolbar">
+  <label class="btn">Open .flo<input id="file" type="file" accept=".flo,.yaml,.yml" hidden></label>
+  <button id="new" class="btn">New flow</button>
+  <input id="name" class="name" value="flow" aria-label="file name" spellcheck="false">
+  <button id="download" class="btn primary" disabled>Download .flo</button>
+  <button id="saveyaml" class="btn">Save .yaml</button>
+  <span id="status" class="status">Open a .flo file, drop it here, or start a new flow.</span>
+</div>
+
+<main class="workspace">
+  <section class="editor-pane">
+    <div class="editor">
+      <pre id="gutter" class="gutter" aria-hidden="true">1</pre>
+      <textarea id="yaml" spellcheck="false" autocomplete="off" wrap="off"
+        placeholder="# Drop a .flo file anywhere on this page, or click New flow"></textarea>
+    </div>
+    <div class="problems" id="problems" aria-live="polite"></div>
+  </section>
+
+  <aside class="ref">
+    <div class="tabs">
+      <button data-tab="blocks" class="on">Blocks</button>
+      <button data-tab="functions">Functions</button>
+    </div>
+    <input id="search" class="search" placeholder="Search blocks (e.g. battery, http, notification)" spellcheck="false">
+    <ul id="results" class="results"></ul>
+    <article id="detail" class="detail"></article>
+  </aside>
+</main>
+
+<div id="drop" class="drop" hidden><div>Drop the .flo (or .yaml) file</div></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

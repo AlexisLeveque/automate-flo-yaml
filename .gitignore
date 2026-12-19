@@ -1,0 +1,8 @@
+# local only, never commit
+/sample
+/flows
+/private
+/.venv
+/.claude
+__pycache__/
+*.pyc
