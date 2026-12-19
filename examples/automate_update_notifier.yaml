@@ -1,0 +1,67 @@
+# Automate flow: notify when the Automate app itself is updated.
+#
+# Import the compiled .flo into Automate and start it once. It shows a "watching"
+# notification, then checks Automate's version every 6 hours (and whenever the flow
+# starts) and notifies when it changed. The last version seen is kept in an atomic
+# variable, so restarts do not repeat the notification.
+#
+# 267 in the notify message is the Automate version code automate_flo was last checked
+# against (Automate 1.54.0). Raise it when automate_flo supports a newer Automate.
+#
+# Build:  ./flo compile examples/automate_update_notifier.yaml
+flow:
+  format: 115
+blocks:
+- id: start
+  block: FlowBeginning
+  onComplete: load
+
+- id: load                      # last version code seen (null on the very first run)
+  block: AtomicLoad
+  varAtomic: last_code
+  onComplete: check
+
+- id: check                     # Automate's own installed version, right now
+  block: AppInstalled
+  continuity: Immediately
+  packageName: com.llamalab.automate
+  varVersionCode: code
+  varVersionName: name
+  onPositive: changed
+  onNegative: wait
+
+- id: changed
+  block: ExpressionDecision
+  expression: '=code != last_code'
+  onPositive: notify
+  onNegative: wait
+
+- id: notify
+  block: NotificationShow
+  continuity: Immediately
+  title: '=last_code = null ? "Watching for Automate updates" : "Automate updated to {name}"'
+  message: '=last_code = null ? "Now on Automate {name} ({code}). You will be notified when it changes."
+    : (code > 267 ? "Version code {last_code} to {code}. Newer than what automate_flo was checked
+    against (1.54.0): open a flow saved by this version on automate-flo.fly.dev to check it still
+    converts." : "Version code {last_code} to {code}. automate_flo already supports this version.")'
+  category: event
+  onPositive: remember
+  onNegative: remember
+
+- id: remember
+  block: VariableAssign
+  variable: last_code
+  value: '=code'
+  onComplete: save
+
+- id: save
+  block: AtomicStore
+  varAtomic: last_code
+  onComplete: wait
+
+- id: wait                      # inexact, no wake-up: costs nothing on battery
+  block: Delay
+  continuity: Inexact
+  duration: 21600
+  wakeup: false
+  onComplete: check

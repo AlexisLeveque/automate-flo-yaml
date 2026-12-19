@@ -332,6 +332,26 @@ class RequestLogging(unittest.TestCase):
         self.assertEqual(obs.client_kind({}), "unknown")
 
 
+class Examples(unittest.TestCase):
+    def test_examples_are_clean(self):
+        files = sorted((ROOT / "examples").glob("*.yaml"))
+        self.assertTrue(files)
+        for f in files:
+            report, data = S.validate(f.read_text())
+            self.assertTrue(report["valid"], (f.name, report["errors"]))
+            self.assertEqual(report["warnings"], [], f.name)
+            self.assertEqual(S.decompile(data)["exact_roundtrip"], True, f.name)
+
+    def test_update_notifier(self):
+        report, data = S.validate((ROOT / "examples" / "automate_update_notifier.yaml").read_text())
+        flow = codec.decode(data)
+        names = [D.DISPLAY[s.type_id] for s in flow.statements]
+        self.assertEqual(names, ["FlowBeginning", "AtomicLoad", "AppInstalled", "ExpressionDecision",
+                                 "NotificationShow", "VariableAssign", "AtomicStore", "Delay"])
+        check = flow.statements[2]
+        self.assertEqual((list(check["packageName"].values())[0], check["continuity"]), ("com.llamalab.automate", 0))
+
+
 class Docs(unittest.TestCase):
     def test_reference_coverage(self):
         self.assertEqual(len(REF.blocks()), 419)
