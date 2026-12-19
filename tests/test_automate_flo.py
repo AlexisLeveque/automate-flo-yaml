@@ -389,3 +389,15 @@ class HttpApi(unittest.TestCase):
         self.assertEqual(len(json.loads(body)["edges"]), 3)
         for path in ("/", "/static/preview.js", "/llms.txt", "/docs/AUTHORING", "/docs/API.md", "/api/functions/jsonEncode"):
             self.assertEqual(self.call(path)[0], 200, path)
+
+    def test_mobile_menu_and_cache_headers(self):
+        from automate_flo import web
+        for path in ("/", "/docs/API"):
+            req = urllib.request.urlopen(self.base + path)
+            html = req.read().decode()
+            self.assertEqual(req.headers["Cache-Control"], "no-cache")
+            self.assertIn('class="menu-btn"', html)
+            self.assertIn(f"/static/site.css?v={web.ASSET_VERSION}", html)
+        r = urllib.request.urlopen(f"{self.base}/static/site.css?v={web.ASSET_VERSION}")
+        self.assertIn("immutable", r.headers["Cache-Control"])
+        self.assertEqual(urllib.request.urlopen(self.base + "/static/site.css").headers["Cache-Control"], "no-cache")

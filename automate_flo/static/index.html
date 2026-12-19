@@ -10,16 +10,18 @@
 <body class="app">
 <header>
   <a class="brand" href="/">automate_flo</a>
-  <nav>
+  <button class="menu-btn" type="button" aria-label="Menu" aria-expanded="false" aria-controls="site-nav"><span></span><span></span><span></span></button>
+  <nav id="site-nav">
     <a href="/" class="on">Editor</a>
     <a href="/docs/AUTHORING">Authoring guide</a>
     <a href="/docs/API">HTTP API</a>
     <a href="/docs/EXPRESSIONS">Expressions</a>
     <a href="/docs/BLOCKS">Blocks</a>
     <a href="/docs/FUNCTIONS">Functions</a>
+    <span class="raw">Unofficial · not affiliated with LlamaLab · <a href="/llms.txt">llms.txt</a></span>
   </nav>
-  <span class="raw">Unofficial · not affiliated with LlamaLab · <a href="/llms.txt">llms.txt</a></span>
 </header>
+<script>(function(){var h=document.querySelector("header"),b=h.querySelector(".menu-btn");b.addEventListener("click",function(e){e.stopPropagation();var o=h.classList.toggle("open");b.setAttribute("aria-expanded",o)});h.querySelectorAll("nav a").forEach(function(a){a.addEventListener("click",function(){h.classList.remove("open");b.setAttribute("aria-expanded","false")})});document.addEventListener("click",function(e){if(!h.contains(e.target)){h.classList.remove("open");b.setAttribute("aria-expanded","false")}})})();</script>
 
 <div class="toolbar">
   <label class="btn">Open .flo<input id="file" type="file" accept=".flo,.yaml,.yml" hidden></label>

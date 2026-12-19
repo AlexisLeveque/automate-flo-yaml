@@ -20,6 +20,23 @@ header nav { display: flex; gap: 16px; flex: 1; flex-wrap: wrap; }
 header nav a { color: var(--muted); }
 header nav a.on, header nav a:hover { color: var(--ink); text-decoration: none; }
 .raw { font-size: 13px; color: var(--muted); }
+header nav .raw { margin-left: auto; }
+header nav .raw a { color: var(--accent); }
+.menu-btn { display: none; margin-left: auto; width: 40px; height: 36px; padding: 9px 9px; border: 1px solid var(--line);
+            border-radius: 8px; background: var(--panel); cursor: pointer; flex-direction: column; justify-content: space-between; }
+.menu-btn span { display: block; height: 2px; border-radius: 1px; background: var(--ink); transition: transform .15s, opacity .15s; }
+header.open .menu-btn span:nth-child(1) { transform: translateY(7px) rotate(45deg); }
+header.open .menu-btn span:nth-child(2) { opacity: 0; }
+header.open .menu-btn span:nth-child(3) { transform: translateY(-7px) rotate(-45deg); }
+@media (max-width: 700px) {
+  header { flex-wrap: wrap; gap: 0; padding: 8px 14px; }
+  .menu-btn { display: flex; }
+  header nav { display: none; flex-basis: 100%; flex-direction: column; gap: 0; margin-top: 8px; }
+  header.open nav { display: flex; }
+  header nav a, header nav .raw { margin: 0; padding: 10px 2px; border-top: 1px solid var(--line); font-size: 16px; }
+  header nav .raw { font-size: 13px; }
+  header nav .raw a { padding: 0; border: 0; font-size: 13px; }
+}
 
 /* docs pages */
 main.doc { max-width: 920px; margin: 0 auto; padding: 24px 24px 80px; }
@@ -162,9 +179,6 @@ textarea#yaml { flex: 1; resize: none; border: 0; outline: none; padding: 12px; 
 @media (max-width: 700px) {
   .inspector { top: auto; bottom: 8px; left: 8px; right: 8px; width: auto; max-height: 55%; }
   .viewhint { display: none; }
-  header { flex-wrap: wrap; gap: 4px 16px; padding: 8px 14px; }
-  header nav { order: 3; flex-basis: 100%; flex-wrap: nowrap; overflow-x: auto; white-space: nowrap; }
-  .raw { margin-left: auto; font-size: 12px; }
   .toolbar { padding: 8px 12px; gap: 6px; }
   .toolbar .name { width: 120px; }
   .status { margin-left: 0; }

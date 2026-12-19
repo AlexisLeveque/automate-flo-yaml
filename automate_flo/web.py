@@ -8,6 +8,7 @@ API:    POST /api/decompile   POST /api/validate   POST /api/compile   POST /api
 See docs/API.md.
 """
 import base64
+import hashlib
 import json
 import re
 import threading
@@ -29,6 +30,23 @@ DOC_PAGES = [("AUTHORING", "Authoring guide"), ("API", "HTTP API"), ("EXPRESSION
 _html_cache = {}
 _lock = threading.Lock()
 
+# Static files are served as /static/<file>?v=<hash of all static files>, so a new deploy
+# changes every URL and browsers never keep an old stylesheet or script.
+ASSET_VERSION = hashlib.sha256(b"".join(
+    p.read_bytes() for p in sorted(STATIC.rglob("*")) if p.is_file())).hexdigest()[:12]
+HTML_HEADERS = {"Cache-Control": "no-cache"}
+
+
+def versioned(html):
+    return re.sub(r'(/static/[\w./-]+\.(?:css|js))"', rf'\1?v={ASSET_VERSION}"', html)
+
+
+def index_html():
+    with _lock:
+        if "/" not in _html_cache:
+            _html_cache["/"] = versioned((STATIC / "index.html").read_text(encoding="utf-8"))
+        return _html_cache["/"]
+
 
 def md_to_html(text):
     import markdown
@@ -43,7 +61,7 @@ def doc_page_html(name):
             # links between docs -> rendered pages
             body = re.sub(r'href="([A-Z]+)\.md(#[^"]*)?"', lambda m: f'href="/docs/{m.group(1)}{m.group(2) or ""}"', body)
             nav = " ".join(f'<a href="/docs/{n}"{" class=on" if n == name else ""}>{t}</a>' for n, t in DOC_PAGES)
-            _html_cache[name] = (PAGE.replace("{title}", dict(DOC_PAGES).get(name, name))
+            _html_cache[name] = versioned(PAGE.replace("{title}", dict(DOC_PAGES).get(name, name))
                                  .replace("{nav}", nav).replace("{body}", body)
                                  .replace("{raw}", f"/docs/{name}.md"))
         return _html_cache[name]
@@ -52,8 +70,9 @@ def doc_page_html(name):
 PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>{title} · automate_flo</title>
 <link rel="stylesheet" href="/static/site.css"></head><body>
-<header><a class="brand" href="/">automate_flo</a><nav><a href="/">Editor</a> {nav}</nav>
-<a class="raw" href="{raw}">raw markdown</a></header>
+<header><a class="brand" href="/">automate_flo</a><button class="menu-btn" type="button" aria-label="Menu" aria-expanded="false" aria-controls="site-nav"><span></span><span></span><span></span></button>
+<nav id="site-nav"><a href="/">Editor</a> {nav} <a class="raw" href="{raw}">raw markdown</a></nav></header>
+<script>(function(){var h=document.querySelector("header"),b=h.querySelector(".menu-btn");b.addEventListener("click",function(e){e.stopPropagation();var o=h.classList.toggle("open");b.setAttribute("aria-expanded",o)});h.querySelectorAll("nav a").forEach(function(a){a.addEventListener("click",function(){h.classList.remove("open");b.setAttribute("aria-expanded","false")})});document.addEventListener("click",function(e){if(!h.contains(e.target)){h.classList.remove("open");b.setAttribute("aria-expanded","false")}})})();</script>
 <main class="doc">{body}</main>
 <footer>Unofficial community tool, not affiliated with LlamaLab. Automate is © LlamaLab —
 official manual: <a href="https://llamalab.com/automate/doc/">llamalab.com/automate/doc</a></footer>
@@ -173,13 +192,14 @@ class Handler(BaseHTTPRequestHandler):
         q = self.query()
         try:
             if path in ("/", "/index.html"):
-                return self.send(200, (STATIC / "index.html").read_bytes(), "text/html; charset=utf-8")
+                return self.send(200, index_html(), "text/html; charset=utf-8", HTML_HEADERS)
             if path.startswith("/static/"):
                 p = (STATIC / path[len("/static/"):]).resolve()
                 if STATIC not in p.parents or not p.is_file():
                     return self.error_json(404, "not found")
                 ctype = {"css": "text/css", "js": "text/javascript", "svg": "image/svg+xml"}.get(p.suffix[1:], "application/octet-stream")
-                return self.send(200, p.read_bytes(), ctype + "; charset=utf-8")
+                cache = ("public, max-age=31536000, immutable" if q.get("v") == ASSET_VERSION else "no-cache")
+                return self.send(200, p.read_bytes(), ctype + "; charset=utf-8", {"Cache-Control": cache})
             if path == "/llms.txt":
                 return self.send(200, llms_txt(self.base_url()), "text/plain; charset=utf-8")
             if path in ("/docs", "/docs/"):
@@ -188,7 +208,7 @@ class Handler(BaseHTTPRequestHandler):
             if m and m.group(1) in dict(DOC_PAGES):
                 if m.group(2):
                     return self.send(200, (DOCS / f"{m.group(1)}.md").read_bytes(), "text/markdown; charset=utf-8")
-                return self.send(200, doc_page_html(m.group(1)), "text/html; charset=utf-8")
+                return self.send(200, doc_page_html(m.group(1)), "text/html; charset=utf-8", HTML_HEADERS)
             if path == "/api":
                 return self.json(200, {"endpoints": API_INDEX, "docs": "/docs/API.md"})
             if path == "/api/template":
