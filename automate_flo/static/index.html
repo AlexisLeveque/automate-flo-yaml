@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>automate_flo — edit Automate flows as YAML</title>
+<link rel="icon" href="data:,">
 <link rel="stylesheet" href="/static/site.css">
 </head>
 <body class="app">
@@ -31,10 +32,26 @@
 
 <main class="workspace">
   <section class="editor-pane">
-    <div class="editor">
+    <div class="viewbar">
+      <div class="seg" role="tablist" aria-label="View">
+        <button role="tab" data-view="yaml" class="on" aria-selected="true">YAML</button>
+        <button role="tab" data-view="preview" aria-selected="false">Preview</button>
+      </div>
+      <span id="viewhint" class="viewhint"></span>
+      <div id="zoombar" class="zoombar" hidden>
+        <button id="zoomout" class="btn" title="Zoom out">−</button>
+        <button id="zoomfit" class="btn" title="Fit the whole flow">Fit</button>
+        <button id="zoomin" class="btn" title="Zoom in">+</button>
+      </div>
+    </div>
+    <div class="editor" id="editorview">
       <pre id="gutter" class="gutter" aria-hidden="true">1</pre>
       <textarea id="yaml" spellcheck="false" autocomplete="off" wrap="off"
         placeholder="# Drop a .flo file anywhere on this page, or click New flow"></textarea>
+    </div>
+    <div class="preview" id="previewview" hidden>
+      <div id="previewmsg" class="previewmsg" hidden></div>
+      <aside id="inspector" class="inspector" hidden></aside>
     </div>
     <div class="problems" id="problems" aria-live="polite"></div>
   </section>
@@ -51,6 +68,7 @@
 </main>
 
 <div id="drop" class="drop" hidden><div>Drop the .flo (or .yaml) file</div></div>
+<script src="/static/preview.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

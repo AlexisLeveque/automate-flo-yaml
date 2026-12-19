@@ -309,6 +309,7 @@ class Compiler:
         self.loc = (None, None, None)  # (block index, block display, field)
         self.version = MAX_VERSION
         self.next_id = 0
+        self.entries = []     # (block index, Obj, YAML mapping), kept for previews
 
     # -- problem reporting ----------------------------------------------------
     def _add(self, severity, msg, k=None, field=None, block=None):
@@ -356,6 +357,7 @@ class Compiler:
                 self.warn(f"unknown top-level key {key!r} is ignored", k=None, field=key)
 
         entries = self._headers(doc["blocks"])
+        self.entries = entries
         self._assign_numbers(entries)
         for k, o, b in entries:
             self._fields(k, o, b)

@@ -3,7 +3,7 @@
     ./flo serve [--host 127.0.0.1] [--port 8765]
 
 Pages:  /  (editor)   /docs/<NAME> (rendered)   /docs/<NAME>.md (raw)   /llms.txt
-API:    POST /api/decompile   POST /api/validate   POST /api/compile
+API:    POST /api/decompile   POST /api/validate   POST /api/compile   POST /api/preview
         GET  /api/blocks[?q=]  /api/blocks/<name>  /api/functions[?q=]  /api/functions/<name>
 See docs/API.md.
 """
@@ -75,6 +75,7 @@ the .flo file. To edit an existing flow, POST the .flo to /api/decompile first.
 - POST {base}/api/decompile  body: the .flo bytes (application/octet-stream) -> JSON {{"yaml": ...}}
 - POST {base}/api/validate   body: YAML text (or JSON {{"yaml": ...}}) -> JSON {{"valid", "errors", "warnings"}}
 - POST {base}/api/compile    body: YAML text -> the .flo bytes (add ?format=json for {{"flo_base64": ...}})
+- POST {base}/api/preview    body: YAML text -> JSON {{"nodes", "edges"}}: blocks, positions and links as a graph
 - GET  {base}/api/blocks?q=<words>        search block types
 - GET  {base}/api/blocks/<Name>           fields, choices and a YAML template (?format=markdown)
 - GET  {base}/api/functions?q=<words>     search expression functions
@@ -239,6 +240,8 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/validate":
                 report, _ = S.validate(self.yaml_input(raw))
                 return self.json(200, report)
+            if path == "/api/preview":
+                return self.json(200, S.preview(self.yaml_input(raw)))
             if path == "/api/compile":
                 data, report = S.compile(self.yaml_input(raw))
                 if data is None:
@@ -268,6 +271,7 @@ API_INDEX = {
     "POST /api/decompile": ".flo bytes (or multipart file, or JSON {flo_base64}) -> {yaml, blocks, format}",
     "POST /api/validate": "YAML text (or JSON {yaml}) -> {valid, errors, warnings, blocks}",
     "POST /api/compile": "YAML text -> .flo bytes; 422 + report if invalid; ?format=json -> {flo_base64}",
+    "POST /api/preview": "YAML text -> {nodes, edges, errors, warnings}: the flow as a graph, for drawing it",
     "GET /api/blocks?q=": "search block types",
     "GET /api/blocks/<Name>": "block fields/choices/template (?format=markdown)",
     "GET /api/functions?q=": "search functions",

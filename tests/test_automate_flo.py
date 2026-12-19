@@ -247,6 +247,53 @@ class Validator(unittest.TestCase):
             X.parse("substr()")
 
 
+class Preview(unittest.TestCase):
+    def test_graph_with_labels_and_auto_layout(self):
+        g = S.preview(LLM_FLOW)
+        self.assertEqual(g["errors"], [])
+        self.assertEqual([(n["id"], n["label"], n["block"]) for n in g["nodes"]],
+                         [(1, "start", "FlowBeginning"), (2, "wait", "Delay"), (3, "post", "HttpRequest")])
+        self.assertEqual({(e["from"], e["to"], e["field"]) for e in g["edges"]},
+                         {(1, 2, "onComplete"), (2, 3, "onComplete"), (3, 2, "onComplete")})
+        self.assertTrue(all(not n["placed"] and n["x"] is not None for n in g["nodes"]))
+        self.assertEqual(len({(n["x"], n["y"]) for n in g["nodes"]}), 3)
+        start, wait, post = g["nodes"]
+        self.assertEqual([p["label"] for p in start["ports"]], ["GO"])
+        self.assertEqual(wait["detail"], "15m")
+        self.assertIn({"name": "duration", "label": "Duration", "value": "900 (15m)", "output": False}, wait["fields"])
+        self.assertTrue(post["detail"].startswith("https://example.com/hook"))
+        self.assertIn(("varResponseBody", True), [(f["name"], f["output"]) for f in post["fields"]])
+
+    def test_decision_ports_and_fixture(self):
+        g = S.preview(FIXTURE.read_text())
+        self.assertEqual(len(g["nodes"]), 4)
+        self.assertTrue(all(n["placed"] for n in g["nodes"]))
+        self.assertEqual(next(n for n in g["nodes"] if n["block"] == "Delay")["detail"], "2h")
+        ports = S._ports(D.BY_DISPLAY["FileExists"])
+        self.assertEqual([(p["label"], p["side"]) for p in ports], [("YES", "bottom"), ("NO", "right")])
+
+    def test_broken_flow_still_drawn(self):
+        g = S.preview(BROKEN_FLOW)
+        self.assertEqual([n["block"] for n in g["nodes"]], ["FlowBeginning", "HttpRequest", "ToastShow", "Dellay"])
+        broken = g["nodes"][-1]
+        self.assertTrue(broken["broken"])
+        self.assertEqual((broken["label"], broken["errors"]), ("wait", 1))
+        self.assertEqual(g["edges"], [])                       # start -> 'wiat' cannot be resolved
+        self.assertEqual(g["nodes"][0]["errors"], 1)
+        self.assertTrue(all("node" in p for p in g["errors"]))
+
+    def test_yaml_syntax_error(self):
+        g = S.preview("blocks: [")
+        self.assertEqual((g["nodes"], g["edges"]), ([], []))
+        self.assertEqual(g["errors"][0]["line"], 1)
+
+    @unittest.skipUnless((SAMPLES / "App tracking.flo").exists(), "private samples not present")
+    def test_real_flow(self):
+        y = S.decompile((SAMPLES / "App tracking.flo").read_bytes())["yaml"]
+        g = S.preview(y)
+        self.assertEqual((len(g["nodes"]), len(g["edges"]), g["errors"]), (27, 39, []))
+
+
 class Docs(unittest.TestCase):
     def test_reference_coverage(self):
         self.assertEqual(len(REF.blocks()), 419)
@@ -337,5 +384,8 @@ class HttpApi(unittest.TestCase):
         code, _, body = self.call("/api/blocks/Dlay")
         self.assertEqual(code, 404)
         self.assertIn("Delay", json.loads(body)["did_you_mean"])
-        for path in ("/", "/llms.txt", "/docs/AUTHORING", "/docs/API.md", "/api/functions/jsonEncode"):
+        code, ctype, body = self.call("/api/preview", LLM_FLOW.encode())
+        self.assertEqual((code, ctype), (200, "application/json; charset=utf-8"))
+        self.assertEqual(len(json.loads(body)["edges"]), 3)
+        for path in ("/", "/static/preview.js", "/llms.txt", "/docs/AUTHORING", "/docs/API.md", "/api/functions/jsonEncode"):
             self.assertEqual(self.call(path)[0], 200, path)

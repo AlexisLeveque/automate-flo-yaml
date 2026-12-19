@@ -19,6 +19,9 @@ uv venv .venv && uv pip install --python .venv/bin/python -r requirements.txt   
 
 Open http://127.0.0.1:8765: drop a `.flo` file, edit the YAML (validated as you type, errors
 link to their line), look up blocks in the sidebar and insert templates, download the `.flo`.
+Switch to **Preview** to see the flow drawn as blocks and arrows on its own grid (read-only:
+pan, zoom, click a block for its fields, links and problems, double-click to jump to its YAML).
+The drawing comes from `POST /api/preview`, which returns the flow as nodes and edges.
 
 ## The three operations
 
@@ -27,6 +30,7 @@ link to their line), look up blocks in the sidebar and insert templates, downloa
 | `.flo` → YAML | `POST /api/decompile` | `./flo decompile flow.flo` |
 | check YAML | `POST /api/validate` | `./flo validate flow.yaml` |
 | YAML → `.flo` | `POST /api/compile` | `./flo compile flow.yaml` |
+| draw it (graph) | `POST /api/preview` | — |
 
 Lookups: `GET /api/blocks?q=battery`, `GET /api/blocks/BatteryLevel`, `GET /api/functions/dateFormat`,
 or `./flo blocks battery`, `./flo doc BatteryLevel`. Start a flow with `./flo new`.
