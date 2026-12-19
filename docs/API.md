@@ -12,6 +12,9 @@ The three operations:
 | validate | `POST /api/validate` with YAML | `200` JSON report (`valid` true/false) | — |
 | compile | `POST /api/compile` with YAML | `200` the `.flo` bytes | `422` JSON report |
 
+Plus `POST /api/preview` (the flow as a graph of blocks and links, used by the website's
+read-only preview) and the reference lookups below.
+
 ## POST /api/decompile
 
 Body, any of:
@@ -82,6 +85,37 @@ Body: as for validate. Query: `name=<file name>` (download name), `format=json`.
 curl -s --data-binary @flow.yaml -H 'Content-Type: application/x-yaml' \
      -o flow.flo -w '%{http_code}\n' 'http://127.0.0.1:8765/api/compile?name=flow'
 ```
+
+## POST /api/preview
+
+Body: as for validate. Returns the flow as a graph, which the website's **Preview** tab
+draws (read-only). It also works on a flow with errors: blocks and links that cannot be
+read are left out or shown as `broken`, and the problems say why.
+
+```json
+{
+  "nodes": [
+    {"id": 2, "label": null, "block": "FileExists", "title": "File exists?",
+     "kind": "decision", "group": "File & storage", "x": 0, "y": -11, "placed": true, "line": 12,
+     "detail": "Documents",
+     "fields": [{"name": "path", "label": "Path", "value": "Documents", "output": false}],
+     "ports": [{"field": "onPositive", "label": "YES", "side": "bottom", "list": false},
+               {"field": "onNegative", "label": "NO", "side": "right", "list": false}],
+     "errors": 0, "warnings": 0}
+  ],
+  "edges": [{"from": 2, "to": 4, "field": "onPositive", "index": null}],
+  "errors": [], "warnings": [], "format": 115
+}
+```
+
+* `x`, `y`: grid position (`at`); `placed` is false when it was computed by the automatic
+  layout. `line`: where the block starts in the YAML.
+* `detail`: a short summary of the main input values; `fields` lists every field written in
+  the YAML (choice values get their title in parentheses).
+* `ports`: output connectors. `edges[].field` names the port the link leaves from
+  (`index` is set for list-valued links).
+* `errors`/`warnings` are the same problems as `/api/validate`, each with a `node` id
+  when it belongs to a block.
 
 ## Reference lookups (read-only)
 
